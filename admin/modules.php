@@ -19,12 +19,6 @@ $lstTabs = array(
 			'TAB' => Loc::getMessage('X_MODULE_ADMIN_MODULES_TABBASEDMODULES'),
 			'ICON'=>'main_user_edit',
 			'TITLE'=> Loc::getMessage('X_MODULE_ADMIN_MODULES_TABTITLEBASEDMODULES'),
-		],
-	[
-			'DIV' => 'create',
-			'TAB' => Loc::getMessage('X_MODULE_ADMIN_MODULES_TABCREATED'),
-			'ICON'=>'main_user_edit',
-			'TITLE'=> Loc::getMessage('X_MODULE_ADMIN_MODULES_TABTITLECREATED'),
 		]
 );
 $tabControl = new CAdminTabControl('tabControl', $lstTabs);
@@ -227,29 +221,8 @@ $lstModules = new \X\Module\Modules;
 	}
 
     
-    $tabControl->BeginNextTab();
-	echo \X\Module\Util\Html::adminTabRow(
-			Loc::getMessage('X_MODULE_ADMIN_MODULES_FIELDMODULEID'),
-			\X\Module\Util\Html::optionInput('id', [])
-		);
-	echo \X\Module\Util\Html::adminTabRow(
-			Loc::getMessage('X_MODULE_ADMIN_MODULES_FIELDPARTNER'),
-			\X\Module\Util\Html::optionInput('partner_name', [])
-		);
-	echo \X\Module\Util\Html::adminTabRow(
-			Loc::getMessage('X_MODULE_ADMIN_MODULES_FIELDPARTNERSITE'),
-			\X\Module\Util\Html::optionInput('partner_uri', [])
-		);
-	echo \X\Module\Util\Html::adminTabRow('<input type="submit" name="create" value="'.Loc::getMessage('X_MODULE_ADMIN_MODULES_FIELDCREATED').'" class="adm-btn-save">');
-
-	//********************
-	// вторая закладка - параметры автоматической генерации рассылки
-	//********************
+    //$tabControl->BeginNextTab();
 	
-	
-
-    
-    // завершение формы - вывод кнопок сохранения изменений
 
     $tabControl->End();
     ?>
