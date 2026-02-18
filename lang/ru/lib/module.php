@@ -1,5 +1,5 @@
 <?php
-$MESS['X_MODULE_INSTALL_NAME'] = 'Модуль';
+$MESS['X_MODULE_INSTALL_NAME'] = 'Модуль X';
 $MESS['X_MODULE_INSTALL_DESCRIPTION'] = 'Модуль модулей';
 $MESS['X_MODULE_INSTALL_TITLE'] = 'Установка модуля';
 $MESS['X_MODULE_INSTALL_MESSAGE'] = 'Модуль установлен';

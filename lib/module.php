@@ -35,10 +35,51 @@ class Module extends \CModule
     private $debug = false;
     
     function __construct(array $dctEnvModule=[]) {
-        
-        if (!count($dctEnvModule)) $dctEnvModule = include(dirname(__DIR__).'/.env.php');
-        
-        // определение путенй
+
+        ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+        // определения окружения
+        $tmpClass = get_class($this);
+        $tmpClassFile = (new \ReflectionClass($tmpClass))->getFileName();
+        $tmpMODULE_PATH_ABS = dirname(dirname($tmpClassFile));
+        $tmpMODULE_DIR = basename($tmpMODULE_PATH_ABS);
+        $tmpMODULE_SPACE = explode('.',$tmpMODULE_DIR)[0];
+        $tmpMODULE_UID = explode('.',$tmpMODULE_DIR)[1];
+
+        // переопределение путей для обхода мультисайтовости со ссылками 
+        $tmpDebrisMODULE_PATH_ABS = explode('/',$tmpMODULE_PATH_ABS);
+        $tmpMODULE_PATH = '/'.implode('/',array_slice($tmpDebrisMODULE_PATH_ABS,count($tmpDebrisMODULE_PATH_ABS)-3));
+        $tmpMODULE_PATH_ABS = \Bitrix\Main\Application::getDocumentRoot().$tmpMODULE_PATH;
+
+        $dctEnvModule = [
+                'PATH_ABS' => $tmpMODULE_PATH_ABS, // абсолютный путь к папке модуля
+                'PATH' => $tmpMODULE_PATH, // путь к папке модуля от корня сайта
+                'DIR' => $tmpMODULE_DIR, // имя папки модуля
+                'ID' => $tmpMODULE_DIR, // id модуля
+                'SPACE' => $tmpMODULE_SPACE, // пространство модуля (код партнера)
+                'UID' => $tmpMODULE_UID, // индентификатор модуля
+                'CODE' => strtoupper($tmpMODULE_UID), // код модуля (идентификатор в верхнем регистра)
+                'NS' => '\\'.ucfirst($tmpMODULE_SPACE).'\\'.ucfirst($tmpMODULE_UID), // пространство имен модуля
+                'CLASS' => '\\'.ucfirst($tmpMODULE_SPACE).'\\'.ucfirst($tmpMODULE_UID).'\Module', // класс модуля
+            ];
+        unset($tmpClass,$tmpClassFile,$tmpMODULE_PATH_ABS,$tmpMODULE_DIR,$tmpMODULE_SPACE,$tmpMODULE_UID,$tmpDebrisMODULE_PATH_ABS,$tmpMODULE_PATH);
+
+        // стэк вызовов
+        // $dctEnvModule['CALLSTACK'] = debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, 10);
+        // $dctEnvModule['CALLSTACK'] = array_map(
+        //         function ($a) {return [
+        //                 'file' => $a['file']??'',
+        //                 'line' => $a['line']??'',
+        //                 'function' => $a['function']??'',
+        //                 'class' => $a['class']??'',
+        //                 'type' => $a['type']??'',
+        //             ];}, 
+        //         $dctEnvModule['CALLSTACK']
+        //     );
+        // print_r($dctEnvModule['CALLSTACK']);
+        ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+        // определение путей
         $this->MODULE_PATH_ABS = $dctEnvModule['PATH_ABS'];
         $this->MODULE_PATH = $dctEnvModule['PATH'];
         $this->MODULE_DIR = $dctEnvModule['DIR'];

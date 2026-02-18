@@ -2,15 +2,51 @@
 
 ## Создание своего модуля
 
-Перейдите в меню Настройки → Инструменты → [Создание модуля](/bitrix/admin/x_module_modules.php), - заполните поля во вкладке Создание модуля и нажмите Создать.
 
-### Вы так же можете создать модуль вручную: 
+1 Создайте папку модуля  
+2 Создайте в ней файо install/index.php, основываясь на аналогичном файле текущего модуля, например для модуля x.relations:  
+```php
+<?php
+if (!class_exists('X\Relations\Module')) include __DIR__.'/../lib/module.php';
+if (!class_exists('X\Relations\Module')) return;
+class x_relations extends \X\Relations\Module
+// class x_relations extends CModule
+{
+    /*
+    public $MODULE_ID = 'x.relations';
+    
+    function __construct() {
+        $this->PARTNER_NAME = 'x';
+        $this->PARTNER_URI = 'https://x.ru';
+        parent::__construct();
+    }
+    */
+}
 
-1. Скоприуйте модуль в новое местоположение
-2. Исправьте имя класса в файле install/index.php, в том числе в тексте комментариев!
-3. Заменить константы описания модуля в lang/ru/lib/module.php
-4. Исправьте неймспейс в файле модуля: lib/module.php либо полностью замените содержимое lib/module.php унаследовав его от \X\Module\Module, в последнем случае необходимо расскоментировать стрку \Bitrix\Main\Loader::includeModule('x.module') в файле include.php
-5. Удалите лишние файлы, в том числе все файлы _example_* 
+/*
+public function DoInstall () {}
+public function DoUninstall () {}
+*/
+```
+3 Создайте файл lib/module.php:
+```php
+<?php
+namespace X\Relations;
+
+\Bitrix\Main\Localization\Loc::loadMessages(__FILE__);
+
+class Module extends \X\Module\Module
+{
+    
+}
+
+```
+4 Скопируйте файл include.php и расскоментируйте в нем строку ```\Bitrix\Main\Loader::includeModule('x.module');```.  
+5 Скоприутйе файл .dependencies.php (раскоментируйте в нем строку ```'x.module'```) в папку модуля.  
+6 Скопируйте файл перевода local/modules/x.relations/lang/ru/lib/module.php и замените в нем имя модуля в контстантах.  
+
+
+
 
 ## Файлы настроек модуля
 
