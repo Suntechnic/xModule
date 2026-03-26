@@ -26,6 +26,4 @@ class Options
         if (!$dctTab['SUBTITLE']) $dctTab['SUBTITLE'] = Loc::getMessage('X_MODULE_UTIL_OPTIONS_TABSUBTITLE_'.$StrCode);
         return $dctTab;
     }
-    #
-    
 }

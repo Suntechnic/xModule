@@ -5,36 +5,40 @@ namespace X\Module;
 
 class Module extends \CModule
 {
-    // параметры модуля
-    public $MODULE_SPACE; // пространство размещения модуля (x)
-	public $MODULE_UID; // идентификатора модуля (module)
-    public $MODULE_CODE; // код модуля - идентификатор в апперкейсе (MODULE)
-    
-    public $MODULE; // deprecated
+    public string $MODULE_SPACE; // пространство размещения модуля (x)
+	public string $MODULE_UID; // идентификатора модуля (module)
+    public string $MODULE_CODE; // код модуля - идентификатор в апперкейсе (MODULE)
+
+    public string $MODULE; // deprecated
+    /** @var string */
     public $MODULE_ID; // id модуля (x.module)
     
-    public $MODULE_BXCLASS; // bitrix-класс модуля (x_module)
+    public string $MODULE_BXCLASS; // bitrix-класс модуля (x_module)
     
-    public $MODULE_NS; // неймспейс классов модуля (\X\Module)
-    public $MODULE_SP; // строковой префикс модуля
+    public string $MODULE_NS; // неймспейс классов модуля (\X\Module)
+    public string $MODULE_SP; // строковой префикс модуля
 	
-	public $MODULE_DIR; // имя папки модуля == MODULE или MODULE_ID
-    public $MODULE_PATH; // путь к папке модуля
-	public $MODULE_PATH_ABS; // абсолютный путь к папке модуля
+	public string $MODULE_DIR; // имя папки модуля == MODULE или MODULE_ID
+    public string $MODULE_PATH; // путь к папке модуля
+	public string $MODULE_PATH_ABS; // абсолютный путь к папке модуля
     
+    /** @var string */
     public $MODULE_VERSION;
+    /** @var string */
     public $MODULE_VERSION_DATE;
+    /** @var string */
     public $MODULE_NAME;
+    /** @var string */
     public $MODULE_DESCRIPTION;
     
     // конфиги для загрузки
-    private $CONFIG = [];
+    private array $CONFIG = [];
     
     
-    private $LogDirPath = false;
-    private $debug = false;
+    private bool $LogDirPath = false;
+    private bool $debug = false;
     
-    function __construct(array $dctEnvModule=[]) {
+    function __construct() {
 
         ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
         // определения окружения
@@ -112,6 +116,11 @@ class Module extends \CModule
         
         if ($this->getOption('debug') == 'Y') $this->debug = 1;
     }
+
+    public function getMessage (string $Code): string
+    {
+        return (string)\Bitrix\Main\Localization\Loc::getMessage($this->MODULE_SP.$Code);
+    }
     
     private function loadDdscription ()
     {
@@ -183,7 +192,7 @@ class Module extends \CModule
     {
         return $this->getSetup('options');
     }
-    #
+    
     
     /*
      * возвращает опции установленные для модуля
@@ -192,7 +201,7 @@ class Module extends \CModule
     {
         return \Bitrix\Main\Config\Option::getForModule($this->MODULE_ID);
     }
-    #
+    
     
     /*
      * возвращает ключ хранения опции в БД по коду опции
@@ -223,7 +232,8 @@ class Module extends \CModule
         $refOptions = $this->getOptions();
         if ($refOptions[$Code] && $refOptions[$Code]['validate']) {
             $Value = $refOptions[$Code]['validate']($Value);
-        } 
+        }
+
         return \Bitrix\Main\Config\Option::set(
                 $this->MODULE,
                 $this->getOptionKey($Code),
@@ -323,9 +333,11 @@ class Module extends \CModule
     #
 	
     #TODO: придумать обобщенный способ автозагрузки сущностьей - просто переместить /tables/ в lib?
+    /** @var array */
     private $regEntities = false;
+    /** @var array */
     private $lstEntities = false;
-    public function regEntities ()
+    public function regEntities (): array
     {
         if ($this->regEntities === false) {
             $this->regEntities = [];
@@ -344,6 +356,7 @@ class Module extends \CModule
         }
         return $this->regEntities;
     }
+
 	public function getEntities (): array
     {
         if ($this->lstEntities === false) {

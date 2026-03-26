@@ -5,9 +5,7 @@ use Bitrix\Main\Localization\Loc;
 Loc::loadMessages(__FILE__);
 
 class Admin {
-    public static function buildMenu (&$aGlobalMenu, &$aModuleMenu) {
-        
-        
+    public static function buildMenu (&$aGlobalMenu, mixed &$aModuleMenu) {
         foreach ($aModuleMenu as $i=>$arMenu) {
             if ($arMenu['items_id'] == 'menu_util') {
                 $aModuleMenu[$i]['items'][]= array(

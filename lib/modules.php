@@ -3,9 +3,9 @@ namespace X\Module;
 
 class Modules implements \Iterator
 {
-    protected $lstModules = [];
+    protected array $lstModules = [];
 
-    protected $lstBitrixModuleDirs = [
+    protected array $lstBitrixModuleDirs = [
             '/local/modules',
             '/bitrix/modules',
         ];
@@ -42,12 +42,12 @@ class Modules implements \Iterator
     }
     
     
-    public function current()
+    public function current(): mixed
     {
         return current($this->lstModules);
     }
 
-    public function key()
+    public function key(): mixed
     {
         return key($this->lstModules);
     }

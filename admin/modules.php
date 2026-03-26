@@ -2,6 +2,19 @@
 // подключим все необходимые файлы:
 require_once($_SERVER["DOCUMENT_ROOT"]."/bitrix/modules/main/include/prolog_admin_before.php"); // первый общий пролог
 
+/**
+ * @var CMain $APPLICATION
+ * @var CUser $USER
+ * @var string $DBType
+ * @var string $DBHost
+ * @var string $DBName
+ * @var string $DBLogin
+ * @var string $DBPassword
+ * @var string $DBDebug
+ * @var string $DBDebugToFile
+ * @var string $REQUEST_METHOD
+ */
+
 $RIGHT = $APPLICATION->GetGroupRight('x.module');
 if ($RIGHT != 'W') $APPLICATION->AuthForm(GetMessage('ACCESS_DENIED'));
 

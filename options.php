@@ -1,4 +1,12 @@
 <?
+/**
+ * @var CUser $USER
+ * @var CMain $APPLICATION
+ * @var string $REQUEST_METHOD
+ * @var string $save
+ * @var string $apply
+ */
+
 if(!$USER->IsAdmin()) return;
 
 $dctEnvModule = include(__DIR__.'/.env.php');
@@ -41,7 +49,6 @@ if ($lstModuleOptions && $dctTab = \X\Module\Util\Options::getTab($selfModule,'o
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Дополнительные вкладки модуля
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 
 
 if ($lstModuleAgents

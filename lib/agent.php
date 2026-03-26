@@ -3,10 +3,13 @@ namespace X\Module;
 
 \Bitrix\Main\Localization\Loc::loadMessages(__FILE__);
 
+/**
+ * Пример агента модуля
+ * Class Agent
+ * @package X\Module
+ */
 class Agent
 {
-
-    
     public static function Iterator (): string
     {
         $module = new \X\Module\Module;
