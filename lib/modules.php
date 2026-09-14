@@ -74,26 +74,39 @@ class Modules implements \Iterator
     
     
     //
-    static public function getModuleProps (string $MODULE_ID): array
+    private static array $dctProps = [];
+    public static function getModuleProps (string $MODULE_ID): array
     {
-        $dctProps['MODULE_DIR'] = $MODULE_ID;
+        if (!static::$dctProps) {
+            $dctProps['MODULE_DIR'] = $MODULE_ID;
 		
-		$lstDebris = explode('.',$dctProps['MODULE_DIR']);
+            $lstDebris = explode('.',$dctProps['MODULE_DIR']);
 
-		$dctProps['MODULE_PNS'] = $lstDebris[0];
-		$dctProps['MODULE_NAME'] = $lstDebris[1];
-		$dctProps['MODULE_ID'] = $dctProps['MODULE_PNS'].'.'.$dctProps['MODULE_NAME'];
-		
-		$dctProps['MODULE_CLASS'] = $dctProps['MODULE_PNS'].'_'.$dctProps['MODULE_NAME'];
-		$dctProps['MODULE_SP'] = strtoupper($dctProps['MODULE_PNS']).'_'.strtoupper($dctProps['MODULE_NAME']).'_';
-		
-		if ($dctProps['MODULE_DIR'] == $dctProps['MODULE_ID']) {
-			$dctProps['PNS'] = ucfirst($dctProps['MODULE_PNS']);
-			$dctProps['NAME'] = ucfirst($dctProps['MODULE_NAME']);
-			$dctProps['CLASS'] = $dctProps['PNS'].'\\'.$dctProps['NAME'];
-        } else return [];
+            $dctProps['MODULE_PNS'] = $lstDebris[0];
+            $dctProps['MODULE_NAME'] = $lstDebris[1];
+            $dctProps['MODULE_ID'] = $dctProps['MODULE_PNS'].'.'.$dctProps['MODULE_NAME'];
+            
+            $dctProps['MODULE_CLASS'] = $dctProps['MODULE_PNS'].'_'.$dctProps['MODULE_NAME'];
+            $dctProps['MODULE_SP'] = strtoupper($dctProps['MODULE_PNS']).'_'.strtoupper($dctProps['MODULE_NAME']).'_';
+            
+            if ($dctProps['MODULE_DIR'] == $dctProps['MODULE_ID']) {
+                $dctProps['PNS'] = ucfirst($dctProps['MODULE_PNS']);
+                $dctProps['NAME'] = ucfirst($dctProps['MODULE_NAME']);
+                $dctProps['CLASS'] = $dctProps['PNS'].'\\'.$dctProps['NAME'];
+                static::$dctProps = $dctProps;
+            } else static::$dctProps = [];
+        }
         
-        return $dctProps;
+        return static::$dctProps;
+    }
+
+    //
+    public static function getModule (string $MODULE_ID)
+    {
+        $dctProps = self::getModuleProps($MODULE_ID);
+        if (!$dctProps) return null;
+        
+        return new ($dctProps['CLASS'].'\Module');
     }
     
 }

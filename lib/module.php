@@ -35,7 +35,7 @@ class Module extends \CModule
     private array $CONFIG = [];
     
     
-    private bool $LogDirPath = false;
+    private string $LogDirPath = '';
     private bool $debug = false;
     
     function __construct() {
@@ -110,16 +110,16 @@ class Module extends \CModule
         
         // отладка
         $this->LogDirPath =
-            \Bitrix\Main\Application::getDocumentRoot()
-            .'/local/.logs/modules/'
-            .$this->MODULE_DIR;
-        
+                \Bitrix\Main\Application::getDocumentRoot()
+                .'/local/.logs/modules/'
+                .$this->MODULE_DIR;
+
         if ($this->getOption('debug') == 'Y') $this->debug = 1;
     }
 
-    public function getMessage (string $Code): string
+    public function getMessage (string $Code, array $dct=[]): string
     {
-        return (string)\Bitrix\Main\Localization\Loc::getMessage($this->MODULE_SP.$Code);
+        return (string)\Bitrix\Main\Localization\Loc::getMessage($this->MODULE_SP.$Code, $dct);
     }
     
     private function loadDdscription ()
@@ -170,7 +170,7 @@ class Module extends \CModule
                     'event' => 'OnModuleUnInstall',
                     'class' => $this->MODULE_NS.'\Module',
                     'method' => 'stopUnInstallDependence',
-                    'compatible' => true
+                    'compatible' => false
                 ];
         }
 
@@ -265,7 +265,7 @@ class Module extends \CModule
         if ($param == '') return $dctSettings[$section];
         return $dctSettings[$section][$param];
     }
-    #
+    
 	
     
 
@@ -279,7 +279,7 @@ class Module extends \CModule
 				glob($this->MODULE_PATH_ABS.'/install/components/'.$this->MODULE_SPACE.'/[abcdefghijklmnopqrstuvwxyz\.]*')
 			);
     }
-    #
+    
 
     
     /*
@@ -292,7 +292,7 @@ class Module extends \CModule
 				glob($this->MODULE_PATH_ABS.'/admin/[-_abcdefghijklmnopqrstuvwxyz\.]*.php')
 			);
     }
-    #
+    
 
 
 
@@ -307,7 +307,7 @@ class Module extends \CModule
 				glob($StoragePath.'[abcdefghijklmnopqrstuvwxyz\.]*')
 			);
     }
-    #
+    
 
      /*
      * возвращает список библиотек модуля
@@ -589,7 +589,21 @@ class Module extends \CModule
 			);
     }
     
-    public function DoUninstall() {
+    public function DoUninstall() 
+    {
+        // выбросим событие OnModuleUnInstall для всех модулей, чтобы они могли проверить свои зависимости от нашего модуля и запретить удаление, если эти зависимости есть
+        $event = new \Bitrix\Main\Event($this->MODULE_ID, 'OnModuleUnInstall', ['MODULE_ID' => $this->MODULE_ID]);
+        $event->send();
+	    if ($event->getResults()) {
+            foreach($event->getResults() as $evenResult){
+                if ($evenResult->getResultType() == \Bitrix\Main\EventResult::ERROR) {
+                    global $APPLICATION;
+                    $APPLICATION->ThrowException($evenResult->getParameters()['message'] ?? 'Module has dependencies');
+                    return false;
+                }
+            }
+        }
+
 		global $DB, $APPLICATION, $step;
         
         $this->UnInstallAgents();
@@ -602,31 +616,47 @@ class Module extends \CModule
         if ($unInstallScript->isExists()) include($unInstallScript->getPath());
         
 		$APPLICATION->IncludeAdminFile(
-				GetMessage($this->MODULE_SP."INSTALL_TITLE"),
+				GetMessage($this->MODULE_SP."UNINSTALL_TITLE"),
 				$this->MODULE_PATH_ABS.'/install/unstep.php'
 			);
     }
 
 
-    public static function stopUnInstallDependence($rtt='--',$rtt2='--') {
-        print_r($rtt,$rtt2); die();
-        global $APPLICATION;
-		$APPLICATION->ThrowException('module required for '.'2');
-		return false;
+    public static function stopUnInstallDependence(\Bitrix\Main\Event $event) 
+    {
+        $UninstallModuleId = $event->getParameter('MODULE_ID');
+
+        $module = new static;
+        $lstDependencies = $module->getDependencies();
+
+        if (!is_array($lstDependencies) || !in_array($UninstallModuleId, $lstDependencies)) return;
+
+        $ErrorMessage = $module->getMessage('DEPENDENCE_ERROR', ['#MODULE#' => $UninstallModuleId]);
+        if (!$ErrorMessage) $ErrorMessage = 'Module has dependencies: '.$module->MODULE_ID.' depends on '.$UninstallModuleId;
+
+        return new \Bitrix\Main\EventResult(
+                \Bitrix\Main\EventResult::ERROR,
+                ['message' => $ErrorMessage]
+            );
     }
 	
     
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // debug
     
-    public function log (string $Msg, array $arData=[], string $FileName='main' ) {
-        if (!$this->debug) return;
-        
-        $Data = "-------------------------------------------------------------------------------\n"
-                .date('d.m.Y H:i:s')."\n"
-                .$Msg."\n"
-                .print_r($arData,true)."\n\n";
-        \Bitrix\Main\IO\File::putFileContents($this->LogDirPath.'/'.$FileName.'.log', $Data, \Bitrix\Main\IO\File::APPEND);
+    public function logger (string $Name='', int $Size=8388608): \Bitrix\Main\Diag\FileLogger
+    {
+
+        if (!\Bitrix\Main\IO\Directory::isDirectoryExists($this->LogDirPath)) {
+            \Bitrix\Main\IO\Directory::createDirectory($this->LogDirPath);
+        }
+        $LogPath = $this->LogDirPath.'/'.$Name.'.log.txt';
+        $logger = new \Bitrix\Main\Diag\FileLogger(
+                $LogPath,
+                $this->$Size
+            );
+
+        return $logger;
     }
     
     /*
@@ -637,6 +667,7 @@ class Module extends \CModule
         if (!$this->LogDirPath) return [];
         
         $lstLogsFiles = [];
+
         $logDirectory = new \Bitrix\Main\IO\Directory($this->LogDirPath);
         if ($logDirectory->isExists() && $logDirectory->isDirectory()) {
             foreach ($logDirectory->getChildren() as $logFile) {

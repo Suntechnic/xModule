@@ -12,10 +12,8 @@ class x_module extends \X\Module\Module
         $this->PARTNER_URI = 'https://x.ru';
         parent::__construct();
     }
+
+    public function DoInstall () {}
+    public function DoUninstall () {}
     */
 }
-
-/*
-public function DoInstall () {}
-public function DoUninstall () {}
-*/
