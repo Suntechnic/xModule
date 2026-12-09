@@ -1,0 +1,6 @@
+[submodule ".github/instructions"]
+	path = .github/instructions
+	url = https://github.com/Suntechnic/vs-instructions.git
+[submodule ".agents/skills"]
+	path = .agents/skills
+	url = https://github.com/Suntechnic/skills.git
