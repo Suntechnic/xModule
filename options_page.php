@@ -1,221 +1,106 @@
-<?
-/**
- * @var CUser $USER
- * @var CMain $APPLICATION
- * @var string $REQUEST_METHOD
- * @var string $save
- * @var string $apply
- * @var array $dctModuleProps
- */
+<?php
 
-global $USER, $APPLICATION, $REQUEST_METHOD, $save, $apply;
+use Bitrix\Main\Application;
+use Bitrix\Main\Loader;
+use X\Module\Modules;
+use X\Module\Util\Html;
+use X\Module\Util\Options;
 
-$RIGHT = $APPLICATION->GetGroupRight($dctModuleProps['MODULE_ID']);
-if ($RIGHT != 'W') $APPLICATION->AuthForm(GetMessage('ACCESS_DENIED'));
+/** @var CMain $APPLICATION */
+global $APPLICATION;
 
-if (!\Bitrix\Main\Loader::includeModule($dctModuleProps['MODULE_ID'])) {
-	return;
+$ModuleId = $dctModuleProps['MODULE_ID'] ?? '';
+if ($ModuleId === '') return;
+if ($APPLICATION->GetGroupRight($ModuleId) !== 'W') {
+    $APPLICATION->AuthForm(GetMessage('ACCESS_DENIED'));
+    return;
 }
+if (!Loader::includeModule($ModuleId)) return;
 
-$selfModule = \X\Module\Modules::getModule($dctModuleProps['MODULE_ID']);
-
-$lstModuleOptions = $selfModule->getOptions();
-$lstModuleOptionsSets = $selfModule->getOptionsSets();
-$lstModuleOptionsTech = [];
-foreach ($lstModuleOptionsSets as $CodeOption=>$ValueOption) {
-	if ($lstModuleOptions[$CodeOption]) continue;
-	$lstModuleOptionsTech[$CodeOption] = ['title'=>$CodeOption];
+$selfModule = Modules::getModule($ModuleId);
+$refOptions = $selfModule->getOptions();
+$refTechOptions = [];
+$lstAgents = [];
+$dctOptionsTab = $refOptions ? Options::getTab($selfModule, 'options') : false;
+$dctTechTab = Options::getTab($selfModule, 'optionstech');
+if ($dctTechTab) {
+    foreach (array_diff_key($selfModule->getOptionsSets(), $refOptions) as $Code => $_) {
+        $refTechOptions[$Code] = ['title' => $Code];
+    }
 }
-
-// агенты
-$lstModuleAgents = $selfModule->getAgents();
-
-// логи
-$lstLogs = $selfModule->getLogs();
-
-// ajax контроллеры
-$refAjaxControllers = $selfModule->getAjaxControllers();
-
 $lstTabs = [];
+if ($dctOptionsTab) $lstTabs[] = $dctOptionsTab;
+if ($dctTechTab && $refTechOptions) $lstTabs[] = $dctTechTab;
+if ($dctTab = Options::getTab($selfModule, 'agents')) {
+    $lstAgents = $selfModule->getAgents();
+    if ($lstAgents) $lstTabs[] = $dctTab;
+}
+$refAjaxControllers = $selfModule->getAjaxControllers();
+if ($refAjaxControllers && ($dctTab = Options::getTab($selfModule, 'ajax'))) {
+    $lstTabs[] = $dctTab;
+}
+$refDocs = [];
+foreach (['readme', 'changelog'] as $Code) {
+    if (($dctTab = Options::getTab($selfModule, $Code)) && ($Doc = $selfModule->getDoc($Code)) !== '') {
+        $lstTabs[] = $dctTab;
+        $refDocs[$Code] = $Doc;
+    }
+}
+if (!$lstTabs) return;
 
+$tabControl = new CAdminTabControl('tabControl', $lstTabs);
+$BackUrl = '/bitrix/admin/settings.php?mid='.rawurlencode($ModuleId).'&lang='.rawurlencode(LANG);
+$request = Application::getInstance()->getContext()->getRequest();
+$refEditable = ($dctOptionsTab ? $refOptions : []) + $refTechOptions;
 
-
-if ($lstModuleOptions && $dctTab = \X\Module\Util\Options::getTab($selfModule,'options')) $lstTabs[] = $dctTab;
-	
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// Дополнительные вкладки модуля
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-if ($lstModuleAgents
-		&& $dctTab = \X\Module\Util\Options::getTab($selfModule,'agents')) $lstTabs[] = $dctTab;
-if ($refAjaxControllers
-		&& $dctTab = \X\Module\Util\Options::getTab($selfModule,'ajax')) $lstTabs[] = $dctTab;
-if ($lstLogs
-		&& $dctTab = \X\Module\Util\Options::getTab($selfModule,'logs')) $lstTabs[] = $dctTab;
-if ($lstModuleOptionsTech
-		&& $dctTab = \X\Module\Util\Options::getTab($selfModule,'optionstech')) $lstTabs[] = $dctTab;
-$lstMD = [
-		'readme' => $selfModule->getDoc('README'),
-		'changelog' => $selfModule->getDoc('CHANGELOG'),
-	];
-foreach ($lstMD as $key=>$val) {
-	if ($val && strlen($val) > 2
-			&& $dctTab = \X\Module\Util\Options::getTab($selfModule,$key)) $lstTabs[] = $dctTab;
+if ($refEditable && $request->isPost() && $request->getPost('update_options') === 'Y' && check_bitrix_sessid()) {
+    $refPosted = $request->getPost('options');
+    if ($refPosted === null || (is_array($refPosted) && is_array($refPosted['module'] ?? []))) {
+        $refValues = $refPosted['module'] ?? [];
+        foreach ($refEditable as $Code => $dctOpt) {
+            if (is_string($refValues[$Code] ?? null)) {
+                $selfModule->setOption($Code, $refValues[$Code]);
+            } elseif (!array_key_exists($Code, $refValues) && isset($dctOpt['value'])) {
+                $selfModule->setOption($Code, '');
+            }
+        }
+    }
+    LocalRedirect($BackUrl.'&'.$tabControl->ActiveTabParam());
 }
 
-
-$tabControl = new CAdminTabControl("tabControl", $lstTabs);
-
-$back_url = '/bitrix/admin/settings.php?mid='.$selfModule->MODULE_ID.'&lang='.LANG.'&'.$tabControl->ActiveTabParam();
-
-if($REQUEST_METHOD == "POST" // проверка метода вызова страницы
-        && ($save!="" || $apply!="") // проверка нажатия кнопок "Сохранить" и "Применить"
-        && $RIGHT=="W"          // проверка наличия прав на запись для модуля
-        && check_bitrix_sessid()     // проверка идентификатора сессии
-    ) {
-    $request = \Bitrix\Main\Application::getInstance()->getContext()->getRequest();
-    
-	$refOptionsFromRequest = $request->get('options');
-	
-
-	// сохраняем настройки модуля
-	if ($refOptionsFromRequest['module']) {
-		// явные параметры модуля
-		foreach ($lstModuleOptions as $codeOption=>$dctOpt) {
-			if (isset($refOptionsFromRequest['module'][$codeOption])) {
-				$selfModule->setOption($codeOption,$refOptionsFromRequest['module'][$codeOption]);
-			} else {
-				$selfModule->setOption($codeOption,null);
-			}
-		}
-		
-		////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-		// Дополнительные параметры модуля
-		////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-		
-		// технически параметры модуля
-		foreach ($lstModuleOptionsTech as $codeOption=>$dctOpt) {
-			if (isset($refOptionsFromRequest['module'][$codeOption])) {
-				$selfModule->setOption($codeOption,$refOptionsFromRequest['module'][$codeOption]);
-			}
-		}
-	}
-	
-	
-	// удаление журналов
-	$lstDelLogs = $request->get('deletelog');
-	foreach ($lstDelLogs as $i=>$name) {
-		if ($lstLogs[$i]->getName() === $name) {
-			$lstLogs[$i]->delete();
-		}
-	}
-	
-	// запуск агентов
-	$arAgents = $request->get('agents');
-	foreach ($arAgents as $i=>$name) {
-		if ($lstModuleAgents[$i]['name'] === $name) {
-			$__start_time = hrtime(1);
-			eval($name);
-			$back_url.'&agents_result['.$i.']='.((hrtime(1)-$__start_time)/pow(10,9));
-		}
-	}
-	
-	LocalRedirect($back_url);	
-}
-
-
 ?>
-<?
-require($_SERVER["DOCUMENT_ROOT"]."/bitrix/modules/main/include/prolog_admin_after.php"); // второй общий пролог
-?>
-<?
-
-//if($_REQUEST["mess"] == "ok" && $ID>0)
-//    CAdminMessage::ShowMessage(array("MESSAGE"=>GetMessage("rub_saved"), "TYPE"=>"OK"));
-//
-//if($message)
-//    echo $message->Show();
-//elseif($rubric->LAST_ERROR!="")
-//    CAdminMessage::ShowMessage($rubric->LAST_ERROR);
-
-
-?>
-<form method="POST" ENCTYPE="multipart/form-data" name="post_form">
-    <?// проверка идентификатора сессии ?>
-    <?echo bitrix_sessid_post();?>
-    <input type="hidden" name="lang" value="<?=LANG?>">
-    <?
-    // отобразим заголовки закладок
+<form method="post" name="post_form" action="<?=htmlspecialcharsbx($BackUrl)?>">
+    <?=bitrix_sessid_post()?>
+    <input type="hidden" name="update_options" value="Y">
+    <?php
     $tabControl->Begin();
-	foreach ($lstTabs as $dctTab) {
-		$tabControl->BeginNextTab();
-		
-		if ($dctTab['SUBTITLE'])
-				echo \X\Module\Util\Html::adminTabRow($dctTab['SUBTITLE']);
-				
-				
-		
-		
-		
-		if ($dctTab['DIV'] == 'options') {
-			foreach ($lstModuleOptions as $codeOption=>$dctOpt):
-				echo \X\Module\Util\Html::adminTabRow(
-						$dctOpt['title'],
-						\X\Module\Util\Html::optionInput($codeOption, $dctOpt, $selfModule->getOption($codeOption))
-					);
-			endforeach;
-		} elseif ($dctTab['DIV'] == 'optionstech') {
-			foreach ($lstModuleOptionsTech as $codeOption=>$dctOpt):
-				echo \X\Module\Util\Html::adminTabRow(
-						$dctOpt['title'],
-						\X\Module\Util\Html::optionInput($codeOption, $dctOpt, $selfModule->getOption($codeOption))
-					);
-			endforeach;
-		} elseif ($dctTab['DIV'] == 'agents') {
-			
-			$request = \Bitrix\Main\Application::getInstance()->getContext()->getRequest();
-			$arAgentsResult = $request->get('agents_result');
-			
-			foreach ($lstModuleAgents as $i=>$dctAgent):
-				echo \X\Module\Util\Html::adminTabRow(
-						$dctAgent['title'],
-						\X\Module\Util\Html::agent($dctAgent, $arAgentsResult[$i])
-					);
-			endforeach;
-		} elseif ($dctTab['DIV'] == 'ajax') {
-			
-			foreach ($refAjaxControllers as $class=>$alias):
-				echo \X\Module\Util\Html::adminTabRow(
-						$class.' => '.$alias
-					);
-			endforeach;
-			
-		} elseif ($dctTab['DIV'] == 'logs') {
-			foreach ($lstLogs as $i=>$fileLog):
-				echo \X\Module\Util\Html::adminTabRow(
-						\X\Module\Util\Html::log($i,$fileLog)
-					);	
-			endforeach;
-		} elseif ($lstMD[$dctTab['DIV']]) {
-			echo $lstMD[$dctTab['DIV']];
-		} else {
-			////////////////////////////////////////////////////////////////////////////////////////////////////////////
-			// Дополнительные вкладки модуля
-			////////////////////////////////////////////////////////////////////////////////////////////////////////////
-		}
-	}	
-    
-    // завершение формы - вывод кнопок сохранения изменений
-    $tabControl->Buttons(
-            array(
-              'disabled'=>($RIGHT<'W'),
-              'back_url' => $back_url,
-            )
-        );
-	
+    foreach ($lstTabs as $dctTab) {
+        $tabControl->BeginNextTab();
+        if ($dctTab['SUBTITLE']) {
+            echo Html::adminTabRow(htmlspecialcharsbx($dctTab['SUBTITLE']));
+        }
+
+        $Tab = $dctTab['DIV'];
+        if ($Tab === 'options' || $Tab === 'optionstech') {
+            foreach ($Tab === 'options' ? $refOptions : $refTechOptions as $Code => $dctOpt) {
+                echo Html::adminTabRow(
+                    htmlspecialcharsbx((string)($dctOpt['title'] ?? $Code)),
+                    Html::optionInput($Code, $dctOpt, $selfModule->getOption($Code), 'module', $selfModule)
+                );
+            }
+        } elseif ($Tab === 'agents') {
+            foreach ($lstAgents as $dctAgent) {
+                echo Html::adminTabRow(htmlspecialcharsbx((string)($dctAgent['title'] ?? '')), Html::agent($dctAgent));
+            }
+        } elseif ($Tab === 'ajax') {
+            foreach ($refAjaxControllers as $Class => $Alias) {
+                echo Html::adminTabRow(htmlspecialcharsbx($Class.' => '.$Alias));
+            }
+        } elseif (isset($refDocs[$Tab])) {
+            echo Html::adminTabRow(\CBXSanitizer::Sanitize($refDocs[$Tab], 'MIDDLE'));
+        }
+    }
+    if ($refEditable) $tabControl->Buttons(['back_url' => $BackUrl]);
     $tabControl->End();
     ?>
 </form>
-
-<?require($_SERVER["DOCUMENT_ROOT"]."/bitrix/modules/main/include/epilog_admin.php");?>

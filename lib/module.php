@@ -33,6 +33,9 @@ class Module extends \CModule
     
     // конфиги для загрузки
     private array $CONFIG = [];
+
+    /** @var list<\Closure> | null Действия отката текущей установки. */
+    private ?array $installRollback = null;
     
     
     private string $LogDirPath = '';
@@ -142,13 +145,14 @@ class Module extends \CModule
     
     public function loadComposerLibs ()
     {
-        include($this->MODULE_PATH_ABS.'/composer/vendor/autoload.php');
+        $Autoload = $this->MODULE_PATH_ABS.'/composer/vendor/autoload.php';
+        if (is_file($Autoload)) require_once $Autoload;
     }
     
     public function getSetup (string $SetupName): array
     {
         $SetupFile = '.'.strtolower($SetupName).'.php';
-        if (!is_array($this->CONFIG[$SetupName])) {
+        if (!isset($this->CONFIG[$SetupName])) {
             if (\Bitrix\Main\IO\File::isFileExists($this->MODULE_PATH_ABS.'/'.$SetupFile))
                 $this->CONFIG[$SetupName] = include($this->MODULE_PATH_ABS.'/'.$SetupFile);
             if (!is_array($this->CONFIG[$SetupName])) $this->CONFIG[$SetupName] = [];
@@ -215,42 +219,40 @@ class Module extends \CModule
     public function getOption (string $Code)
     {
         $refOptions = $this->getOptions();
-        if ($refOptions[$Code]) $default = $refOptions[$Code]['default'];
+        $Default = (string)($refOptions[$Code]['default'] ?? '');
         $Value = \Bitrix\Main\Config\Option::get(
                 $this->MODULE,
                 $this->getOptionKey($Code),
-                $default
+                 $Default
             );
-        if ($refOptions[$Code] && $refOptions[$Code]['validate']) {
-            $Value = $refOptions[$Code]['validate']($Value);
-        } 
+        $Validate = $refOptions[$Code]['validate'] ?? null;
+        if (is_callable($Validate)) $Value = $Validate($Value);
         return $Value;
     }
     
     public function setOption (string $Code, $Value)
     {
         $refOptions = $this->getOptions();
-        if ($refOptions[$Code] && $refOptions[$Code]['validate']) {
-            $Value = $refOptions[$Code]['validate']($Value);
-        }
+        $Validate = $refOptions[$Code]['validate'] ?? null;
+        if (is_callable($Validate)) $Value = $Validate($Value);
 
         return \Bitrix\Main\Config\Option::set(
                 $this->MODULE,
                 $this->getOptionKey($Code),
-                $Value
+                 (string)($Value ?? '')
             );
     }
     
     public function getSettings (string $Key='')
     {
         $dctSettings = $this->getSetup('settings');
-        if ($Key) return $dctSettings[$Key];
+        if ($Key) return $dctSettings[$Key] ?? null;
         return $dctSettings;
     }
     
     public function getAjaxControllers (): array
     {
-        $refControllers = $this->getSettings('controllers')['value']['namespaces'];
+        $refControllers = $this->getSettings('controllers')['value']['namespaces'] ?? null;
         if (!is_array($refControllers)) return [];
         return $refControllers;
     }
@@ -262,8 +264,8 @@ class Module extends \CModule
     {
         $dctSettings = $this->getSetup('config');
         if ($section == '') return $dctSettings;
-        if ($param == '') return $dctSettings[$section];
-        return $dctSettings[$section][$param];
+        if ($param == '') return $dctSettings[$section] ?? null;
+        return $dctSettings[$section][$param] ?? null;
     }
     
 	
@@ -374,99 +376,170 @@ class Module extends \CModule
     // методы установки
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     const INSTALLEDFOLDERS = ['services','js','tools','images'];
-    public function InstallFiles () {
-        
-		// компоненты
-		$arComponents = $this->getComponents();
-		if (count($arComponents)) {
-			foreach ($arComponents as $compName) {
-				CopyDirFiles(
-						$this->MODULE_PATH_ABS.'/install/components/'.$this->MODULE_SPACE.'/'.$compName,
-						\Bitrix\Main\Application::getDocumentRoot().'/bitrix/components/'.$this->MODULE_SPACE.'/'.$compName,
-						true,
-						true
-					);
-			}
-		}
-        
-        // установка папок
+    /** Возвращает исходные файлы и каталоги по путям установки. */
+    private function getInstallAssets (): array
+    {
+        $refSources = [];
+        foreach ($this->getComponents() as $Name) {
+            $Path = '/components/'.$this->MODULE_SPACE.'/'.$Name;
+            $refSources['/bitrix'.$Path] = $this->MODULE_PATH_ABS.'/install'.$Path;
+        }
         foreach ($this::INSTALLEDFOLDERS as $FolderName) {
-
-            $StoragePath = $this->MODULE_PATH_ABS.'/install/'.$FolderName.'/';
-            $lstSubFolders = array_map(
-                    function ($p) use ($StoragePath) {return str_replace($StoragePath,'',$p);}, 
-                    glob($StoragePath.'[abcdefghijklmnopqrstuvwxyz\.]*')
-                );
-            if (is_array($lstSubFolders) && count($lstSubFolders)) {
-                foreach ($lstSubFolders as $SubFolderName) {
-                    $Source = $StoragePath.$SubFolderName;
-                    $Target = \Bitrix\Main\Application::getDocumentRoot()
-                            .'/bitrix/'
-                            .$FolderName.'/'
-                            .$this->MODULE_ID.'/'
-                            .$SubFolderName;
-                    CopyDirFiles(
-                            $Source,
-                            $Target,
-                            true,
-                            true
-                        );
-                }
+            foreach ($this->getFolders4Install($FolderName) as $Name) {
+                $refSources['/bitrix/'.$FolderName.'/'.$this->MODULE_ID.'/'.$Name] =
+                    $this->MODULE_PATH_ABS.'/install/'.$FolderName.'/'.$Name;
             }
         }
-        
-        // файлы админки
-		$arAdminFiles = $this->getAdminFiles();
-		if (count($arAdminFiles)) {
-			foreach ($arAdminFiles as $admFile) {
-                
-                $contentAdminFile = '<?
-                $path = $_SERVER[\'DOCUMENT_ROOT\'].\''.$this->MODULE_PATH.'/admin/'.$admFile.'\';
-                if (file_exists($path)) require($path);
-                ';
-                
-                $pathAdminFile =\Bitrix\Main\Application::getDocumentRoot().'/bitrix/admin/'.$this->MODULE_BXCLASS.'_'.$admFile;
-                
-                $adminFile = new \Bitrix\Main\IO\File($pathAdminFile);
-                
-                if (!$adminFile->isExists()) {
-                    $adminFile->putContents($contentAdminFile);
+        return $refSources;
+    }
+
+    /** Возвращает содержимое переходника для новой установки или старого релиза. */
+    private function getAdminStub (string $Name, bool $Legacy = false): string
+    {
+        $Path = var_export($this->MODULE_PATH.'/admin/'.$Name, true);
+        if ($Legacy) {
+            return '<'.'?'."\n                "
+                .'$path = $_SERVER[\'DOCUMENT_ROOT\'].'.$Path.";\n                "
+                .'if (file_exists($path)) require($path);'."\n                ";
+        }
+        return "<?php\n"
+            .'$path = $_SERVER[\'DOCUMENT_ROOT\'] . '.$Path.";\n"
+            .'if (file_exists($path)) { require($path); }'."\n";
+    }
+
+    /** Проверяет, что запись или удаление не пройдут через символьную ссылку. */
+    private function assertSafeParent (string $Root, string $Path): void
+    {
+        if (!str_starts_with($Path, '/') || str_contains($Path, '\\')
+                || array_intersect(['.', '..'], explode('/', $Path))) {
+            throw new \RuntimeException('Некорректный путь установки: '.$Path);
+        }
+        $Parent = dirname($Path);
+        while ($Parent !== '/') {
+            if (is_link($Root.$Parent)) {
+                throw new \RuntimeException('Символьная ссылка в пути установки: '.$Parent);
+            }
+            $Parent = dirname($Parent);
+        }
+    }
+
+    /** Регистрирует созданные каталоги для отката, не затрагивая существующие. */
+    private function prepareInstallParent (string $Root, string $Path): void
+    {
+        $this->assertSafeParent($Root, $Path);
+        $lstParents = [];
+        for ($Parent = dirname($Path); $Parent !== '/' && !is_dir($Root.$Parent); $Parent = dirname($Parent)) {
+            $lstParents[] = $Root.$Parent;
+        }
+        foreach (array_reverse($lstParents) as $Directory) {
+            if (!@mkdir($Directory, BX_DIR_PERMISSIONS)) {
+                throw new \RuntimeException('Не удалось создать каталог для '.$Path);
+            }
+            $this->installRollback[] = static fn () => @rmdir($Directory);
+        }
+    }
+
+    /** Сверяет результат копирования: Bitrix не возвращает ошибки вложенных операций. */
+    private function verifyCopy (string $Source, string $Target): void
+    {
+        if (is_dir($Source)) {
+            if (!is_dir($Target)) throw new \RuntimeException('Каталог не скопирован: '.$Target);
+            foreach (new \FilesystemIterator($Source) as $entry) {
+                $this->verifyCopy($entry->getPathname(), $Target.'/'.$entry->getFilename());
+            }
+        } else {
+            $Hash = is_file($Source) ? hash_file('sha256', $Source) : false;
+            if ($Hash === false || !is_file($Target) || $Hash !== hash_file('sha256', $Target)) {
+                throw new \RuntimeException('Файл не скопирован: '.$Target);
+            }
+        }
+    }
+
+    /** Не позволяет копировать ссылки, циклические деревья и специальные файлы. */
+    private function assertCopySource (string $Source): void
+    {
+        if (is_link($Source) || (!is_file($Source) && !is_dir($Source))) {
+            throw new \RuntimeException('Неподдерживаемый источник установки: '.$Source);
+        }
+        if (is_dir($Source)) {
+            foreach (new \FilesystemIterator($Source) as $entry) {
+                $this->assertCopySource($entry->getPathname());
+            }
+        }
+    }
+
+    /** Устанавливает файлы, не перезаписывая существующие ресурсы. */
+    public function InstallFiles ()
+    {
+        $Standalone = $this->installRollback === null;
+        if ($Standalone) $this->installRollback = [];
+
+        $Root = \Bitrix\Main\Application::getDocumentRoot();
+        try {
+            foreach ($this->getInstallAssets() as $Path => $Source) {
+                $this->prepareInstallParent($Root, $Path);
+                if (file_exists($Root.$Path) || is_link($Root.$Path)) {
+                    throw new \RuntimeException('Путь установки уже занят: '.$Path);
                 }
-			}
-		}
-        
-        
-        
-        
+                $this->assertCopySource($Source);
+                $this->installRollback[] = fn () => $this->deleteInstalledPath($Root, $Path);
+                if (!CopyDirFiles($Source, $Root.$Path, false, true)) {
+                    throw new \RuntimeException('Не удалось скопировать: '.$Path);
+                }
+                $this->verifyCopy($Source, $Root.$Path);
+            }
+
+            foreach ($this->getAdminFiles() as $Name) {
+                $Path = '/bitrix/admin/'.$this->MODULE_BXCLASS.'_'.$Name;
+                $this->prepareInstallParent($Root, $Path);
+                $file = @fopen($Root.$Path, 'xb');
+                if ($file === false) throw new \RuntimeException('Не удалось создать: '.$Path);
+
+                $this->installRollback[] = fn () => $this->deleteInstalledPath($Root, $Path);
+                try {
+                    $Content = $this->getAdminStub($Name);
+                    $Written = fwrite($file, $Content);
+                } finally {
+                    fclose($file);
+                }
+                if ($Written !== strlen($Content)) throw new \RuntimeException('Не удалось записать: '.$Path);
+            }
+        } catch (\Throwable $error) {
+            if (!$Standalone) throw $error;
+            $this->rollbackInstall();
+            return false;
+        } finally {
+            if ($Standalone) $this->installRollback = null;
+        }
         return true;
     }
-    
-    public function UnInstallFiles() {
-        
-		// компоненты
-		$arComponents = $this->getComponents();
-		if (count($arComponents)) {
-			foreach ($arComponents as $CompName) {
-				DeleteDirFilesEx('/bitrix/components/'.$this->MODULE_SPACE.'/'.$CompName);
-			}
-		}
-        
-        // файлы адаминки
-        $arAdminFiles = $this->getAdminFiles();
-		if (count($arAdminFiles)) {
-			foreach ($arAdminFiles as $admFile) {
-				DeleteDirFilesEx('/bitrix/admin/'.$this->MODULE_BXCLASS.'_'.$admFile);
-			}
-		}
-        
-        // деустановка папок
-        foreach ($this::INSTALLEDFOLDERS as $FolderName) {
-            DeleteDirFilesEx('/bitrix/'.$FolderName.'/'.$this->MODULE_ID);
+
+    /** Удаляет установленные ресурсы, сохраняя пользовательские загрузки. */
+    public function UnInstallFiles ()
+    {
+        $Root = \Bitrix\Main\Application::getDocumentRoot();
+        foreach ($this->getInstallAssets() as $Path => $_) {
+            $this->deleteInstalledPath($Root, $Path);
         }
-		
-		// файлы в upload если модуль насоздавал
-		DeleteDirFilesEx('/upload/'.$this->MODULE_ID);
+        foreach ($this->getAdminFiles() as $Name) {
+            $Path = '/bitrix/admin/'.$this->MODULE_BXCLASS.'_'.$Name;
+            $this->assertSafeParent($Root, $Path);
+            if (is_link($Root.$Path) || !is_file($Root.$Path)) continue;
+            $Content = file_get_contents($Root.$Path);
+            if ($Content === $this->getAdminStub($Name) || $Content === $this->getAdminStub($Name, true)) {
+                $this->deleteInstalledPath($Root, $Path);
+            }
+        }
         return true;
+    }
+
+    /** Удаляет путь модуля и сообщает об ошибке файловой операции. */
+    private function deleteInstalledPath (string $Root, string $Path): void
+    {
+        $this->assertSafeParent($Root, $Path);
+        if ((is_link($Root.$Path) || file_exists($Root.$Path)) && !DeleteDirFilesEx($Path, $Root)) {
+            throw new \RuntimeException('Не удалось удалить: '.$Path);
+        }
     }
 	
 	
@@ -480,6 +553,9 @@ class Module extends \CModule
 				
 				if (!$connection->isTableExists($tableName)) {
 					$entity->createDbTable();
+                    if ($this->installRollback !== null) {
+                        $this->installRollback[] = static fn () => $connection->dropTable($tableName);
+                    }
 				}
 			}
 		}
@@ -504,7 +580,7 @@ class Module extends \CModule
 	public function InstallEvents () {
         $eventManager = \Bitrix\Main\EventManager::getInstance();
 		foreach ($this->getHandlers() as $arEvent) {
-            if ($arEvent['compatible']) {
+            if ($arEvent['compatible'] ?? false) {
                 $eventManager->registerEventHandlerCompatible(
                         $arEvent['module'],
                         $arEvent['event'],
@@ -551,12 +627,13 @@ class Module extends \CModule
     {
         foreach ($this->getAgents() as $dctAgent) {
             if ($dctAgent['name'] && $dctAgent['interval']) {
-                \CAgent::AddAgent(
+                $AgentId = \CAgent::AddAgent(
                         $dctAgent['name'], 
                         $this->MODULE_ID, 
-                        $dctAgent['period']?$dctAgent['period']:'N', 
+                        $dctAgent['period'] ?? 'N',
                         $dctAgent['interval']
                     );
+                if (!$AgentId) return false;
             }
             
         }
@@ -571,54 +648,123 @@ class Module extends \CModule
     
     
     
-    public function DoInstall() {
-		global $DB, $APPLICATION, $step;
-        
-        $this->InstallFiles();
-        $this->InstallTables();
-        RegisterModule($this->MODULE_ID);
-        $this->InstallEvents();
-        $this->InstallAgents();
-        
-        $installScript =  new \Bitrix\Main\IO\File($this->MODULE_PATH_ABS.'/install/install.php');
-        if ($installScript->isExists()) include($installScript->getPath());
-        
-		$APPLICATION->IncludeAdminFile(
-				GetMessage($this->MODULE_SP."INSTALL_TITLE"),
-				$this->MODULE_PATH_ABS.'/install/step.php'
-			);
-    }
-    
-    public function DoUninstall() 
+    /** Отменяет выполненные шаги, даже если отдельное действие отката завершилось ошибкой. */
+    private function rollbackInstall (): bool
     {
-        // выбросим событие OnModuleUnInstall для всех модулей, чтобы они могли проверить свои зависимости от нашего модуля и запретить удаление, если эти зависимости есть
-        $event = new \Bitrix\Main\Event($this->MODULE_ID, 'OnModuleUnInstall', ['MODULE_ID' => $this->MODULE_ID]);
-        $event->send();
-	    if ($event->getResults()) {
-            foreach($event->getResults() as $evenResult){
-                if ($evenResult->getResultType() == \Bitrix\Main\EventResult::ERROR) {
-                    global $APPLICATION;
-                    $APPLICATION->ThrowException($evenResult->getParameters()['message'] ?? 'Module has dependencies');
-                    return false;
-                }
+        $Success = true;
+        foreach (array_reverse($this->installRollback) as $Undo) {
+            try {
+                if ($Undo() === false) $Success = false;
+            } catch (\Throwable $error) {
+                $Success = false;
+                error_log($error->getMessage());
+            }
+        }
+        return $Success;
+    }
+
+    /** Проверяет зависимости и устанавливает модуль с откатом штатных шагов. */
+    public function DoInstall ()
+    {
+        global $DB, $APPLICATION, $step;
+
+        if (\Bitrix\Main\ModuleManager::isModuleInstalled($this->MODULE_ID)) return true;
+        foreach ($this->getDependencies() as $ModuleId) {
+            if (!\Bitrix\Main\ModuleManager::isModuleInstalled($ModuleId)) {
+                $APPLICATION->ThrowException('Не установлен необходимый модуль: '.htmlspecialcharsbx($ModuleId));
+                return false;
             }
         }
 
-		global $DB, $APPLICATION, $step;
-        
-        $this->UnInstallAgents();
-        $this->UnInstallEvents();
-        UnRegisterModule($this->MODULE_ID);
-        $this->UnInstallTables();
-        $this->UnInstallFiles();
-        
-        $unInstallScript =  new \Bitrix\Main\IO\File($this->MODULE_PATH_ABS.'/install/uninstall.php');
-        if ($unInstallScript->isExists()) include($unInstallScript->getPath());
-        
-		$APPLICATION->IncludeAdminFile(
-				GetMessage($this->MODULE_SP."UNINSTALL_TITLE"),
-				$this->MODULE_PATH_ABS.'/install/unstep.php'
-			);
+        $this->installRollback = [];
+        try {
+            if ($this->InstallFiles() === false || $this->InstallTables() === false) {
+                throw new \RuntimeException('Не удалось установить файлы или таблицы модуля');
+            }
+            $this->installRollback[] = function () {
+                if (\Bitrix\Main\ModuleManager::isModuleInstalled($this->MODULE_ID)) {
+                    \Bitrix\Main\ModuleManager::delete($this->MODULE_ID);
+                }
+            };
+            RegisterModule($this->MODULE_ID);
+            if (!\Bitrix\Main\ModuleManager::isModuleInstalled($this->MODULE_ID)) {
+                throw new \RuntimeException('Не удалось зарегистрировать модуль');
+            }
+
+            $this->installRollback[] = fn () => $this->UnInstallEvents();
+            if ($this->InstallEvents() === false) throw new \RuntimeException('Не удалось установить обработчики');
+            $this->installRollback[] = fn () => $this->UnInstallAgents();
+            if ($this->InstallAgents() === false) throw new \RuntimeException('Не удалось установить агентов');
+
+            $Path = $this->MODULE_PATH_ABS.'/install/install.php';
+            if (is_file($Path) && (include $Path) === false) {
+                throw new \RuntimeException('Ошибка дополнительного сценария установки');
+            }
+        } catch (\Throwable $error) {
+            $Message = $error->getMessage();
+            if (!$this->rollbackInstall()) $Message .= ' (откат выполнен не полностью)';
+            $APPLICATION->ThrowException(htmlspecialcharsbx($Message));
+            return false;
+        } finally {
+            $this->installRollback = null;
+        }
+
+        $APPLICATION->IncludeAdminFile($this->getMessage('INSTALL_TITLE'), $this->MODULE_PATH_ABS.'/install/step.php');
+        return true;
+    }
+
+    /** В административном интерфейсе запрашивает подтверждение; по умолчанию сохраняет данные. */
+    public function DoUninstall ()
+    {
+        global $DB, $APPLICATION, $step, $USER;
+
+        $request = \Bitrix\Main\Application::getInstance()->getContext()->getRequest();
+        $IsAdminPage = defined('ADMIN_SECTION') && ADMIN_SECTION === true;
+        $Confirmed = $IsAdminPage && $request->isPost() && check_bitrix_sessid()
+            && $USER instanceof \CUser && $USER->CanDoOperation('edit_other_settings')
+            && $request->getPost('x_module_uninstall') === $this->MODULE_ID;
+        $Path = dirname(__DIR__).'/install/unstep.php';
+        if ($IsAdminPage && !$Confirmed) {
+            $APPLICATION->IncludeAdminFile($this->getMessage('UNINSTALL_TITLE'), $Path);
+            return false;
+        }
+
+        // выбросим событие OnModuleUnInstall для всех модулей, чтобы они могли проверить свои зависимости от нашего модуля и запретить удаление, если эти зависимости есть
+        $event = new \Bitrix\Main\Event($this->MODULE_ID, 'OnModuleUnInstall', ['MODULE_ID' => $this->MODULE_ID]);
+        $event->send();
+        foreach ($event->getResults() as $eventResult) {
+            if ($eventResult->getResultType() === \Bitrix\Main\EventResult::ERROR) {
+                $Message = $eventResult->getParameters()['message'] ?? 'Module has dependencies';
+                $APPLICATION->ThrowException(htmlspecialcharsbx($Message));
+                return false;
+            }
+        }
+
+        $SaveData = !$Confirmed || $request->getPost('savedata') !== 'N';
+        try {
+            $Root = \Bitrix\Main\Application::getDocumentRoot();
+            if (!$SaveData) $this->assertSafeParent($Root, '/upload/'.$this->MODULE_ID);
+            if ($this->UnInstallFiles() === false) throw new \RuntimeException('Не удалось удалить файлы модуля');
+            if (!$SaveData) {
+                if ($this->UnInstallTables() === false) throw new \RuntimeException('Не удалось удалить таблицы модуля');
+                $this->deleteInstalledPath($Root, '/upload/'.$this->MODULE_ID);
+            }
+            if ($this->UnInstallAgents() === false || $this->UnInstallEvents() === false) {
+                throw new \RuntimeException('Не удалось удалить агентов или обработчики модуля');
+            }
+
+            $UninstallScript = $this->MODULE_PATH_ABS.'/install/uninstall.php';
+            if (is_file($UninstallScript) && (include $UninstallScript) === false) {
+                throw new \RuntimeException('Ошибка дополнительного сценария удаления');
+            }
+            UnRegisterModule($this->MODULE_ID);
+        } catch (\Throwable $error) {
+            $APPLICATION->ThrowException(htmlspecialcharsbx($error->getMessage()));
+            return false;
+        }
+
+        if ($IsAdminPage) $APPLICATION->IncludeAdminFile($this->getMessage('UNINSTALL_TITLE'), $Path);
+        return true;
     }
 
 
@@ -653,7 +799,7 @@ class Module extends \CModule
         $LogPath = $this->LogDirPath.'/'.$Name.'.log.txt';
         $logger = new \Bitrix\Main\Diag\FileLogger(
                 $LogPath,
-                $this->$Size
+                 $Size
             );
 
         return $logger;

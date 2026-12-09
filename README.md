@@ -1,78 +1,52 @@
 # Модуль-каркас
 
+`x.module` 0.1.0 — каркас для модулей 1С-Битрикс. Требования: PHP 8.1–8.3 и 1С-Битрикс 20.0 или новее с поддержкой используемой версии PHP. Код модуля не требует `short_open_tag`.
+
+## Установка и удаление
+
+Разместите модуль в `local/modules/x.module` и установите через список модулей Битрикс. Установщик проверяет `.dependencies.php` до записи файлов. При конфликте с существующим файлом или каталогом установка прерывается без его перезаписи. При ошибке откатываются штатные шаги установки; за откат собственных действий в `install/install.php` отвечает дочерний модуль.
+
+В форме удаления по умолчанию выбрано сохранение таблиц и файлов в `/upload/<ID модуля>`. Чтобы удалить их, явно выберите соответствующий вариант. Дополнительный сценарий `install/uninstall.php` дочернего модуля должен учитывать `$SaveData`.
+
+Если после обновления существующей установки переходник `/bitrix/admin/x_module_modules.php` всё ещё начинается с короткого открывающего тега, обновите его до полного `<?php` перед отключением `short_open_tag`.
+
 ## Создание своего модуля
 
+Создайте `local/modules/x.relations`. Путь, ID и пространство имён базовый класс вычисляет по расположению класса модуля.
 
-1 Создайте папку модуля  
-2 Создайте в ней файо install/index.php, основываясь на аналогичном файле текущего модуля, например для модуля x.relations:  
+В `install/index.php` объявите класс установки:
 ```php
 <?php
-if (!class_exists('X\Relations\Module')) include __DIR__.'/../lib/module.php';
-if (!class_exists('X\Relations\Module')) return;
-class x_relations extends \X\Relations\Module
-// class x_relations extends CModule
-{
-    /*
-    public $MODULE_ID = 'x.relations';
-    
-    function __construct() {
-        $this->PARTNER_NAME = 'x';
-        $this->PARTNER_URI = 'https://x.ru';
-        parent::__construct();
-    }
-    */
-}
+require_once __DIR__.'/../lib/module.php';
+if (!class_exists(\X\Relations\Module::class)) return;
 
-/*
-public function DoInstall () {}
-public function DoUninstall () {}
-*/
+class x_relations extends \X\Relations\Module
+{
+}
 ```
-3 Создайте файл lib/module.php:
+
+В `lib/module.php` объявите класс модуля:
 ```php
 <?php
 namespace X\Relations;
 
+if (!\Bitrix\Main\Loader::includeModule('x.module')) return;
 \Bitrix\Main\Localization\Loc::loadMessages(__FILE__);
 
 class Module extends \X\Module\Module
 {
-    
 }
-
 ```
-4 Скопируйте файл include.php и расскоментируйте в нем строку ```\Bitrix\Main\Loader::includeModule('x.module');```.  
-5 Скоприутйе файл .dependencies.php (раскоментируйте в нем строку ```'x.module'```) в папку модуля.  
-6 Скопируйте файл перевода local/modules/x.relations/lang/ru/lib/module.php и замените в нем имя модуля в контстантах.  
 
-
-
-
+Возьмите за основу `include.php`, `options.php` и каталог `install/` каркаса. В `include.php` раскомментируйте подключение `x.module`, в `install/step.php` укажите класс своего модуля. Добавьте `return ['x.module'];` в `.dependencies.php` и локализацию в `lang/ru/lib/module.php` с префиксом `X_RELATIONS_`.
 ## Файлы настроек модуля
 
-Файлы настроек модуля расположены в папке модуля и начинаются с точки. Файлы должны возвращать архив при подключении.
+Файлы настроек модуля расположены в папке модуля и начинаются с точки. Файлы должны возвращать массив при подключении.
 
 ### .settings.php
 
 Штатный файл для конфигурации контроллеров и сервисов модуля. Подробнее смотрите в документации Bitrix Framework.
 
-
-### .env.php
-
-Файл определяющий окружение модуля. Должен возвращать массив со следующими ключами:
-```php
-return [
-        'PATH_ABS' => абсолютный путь к папке модуля
-        'PATH' => путь к папке модуля от корня сайта (/local/modules/x.moduel)
-        'DIR' => имя папки модуля (x.moduel)
-        'ID' => id модуля (x.moduel)
-        'SPACE' => пространство модуля, то же что и код партнера (x)
-        'UID' => индентификатор модуля (module)
-        'CODE' =>  код модуля, то же что идентификатор в верхнем регистра (MODULE)
-        'NS' => пространство имен модуля (\X\Module)
-        'CLASS' => класс модуля (\X\Module\Module)
-    ];
-```
 
 ### .agents.php
 
@@ -87,7 +61,7 @@ return [
             ]
     ];
 ```
-Все агенты описанные в этом файле будут автоматичеки зарегистрированы при установке модуля, а так же выведены на вкладке Агенты, настрое модуля, для запуска вручную.
+Агенты регистрируются при установке модуля и выполняются по расписанию Битрикс. Вкладка агентов, если включена, показывает только сигнатуры и расписание.
 
 
 ### .config.php
@@ -95,16 +69,19 @@ return [
 Параметры конфигурации модуля недоступные для изменения через интерфей административной части сайта.
 ```php
 return [
-        'optionspage' => [ На странице настроек модуля:
-                'showlogs' => Показывать вкладку с логами (true)
-                'showagents' => Показывать вкладку с агентами (true)
-                'showtechoptins' => Показывать технические опции модуля, не описанные в .options.php (true)
-                'showreadme' => Показывать содержимое файла README.md (true)
-                'showchangelog' => Показывать содержимое файла CHANGELOG.md (true)
-            ]
-    ];
+    'optionspage' => [
+        'showtab_options' => true,
+        'showtab_ajax' => true,
+        'showtab_readme' => true,
+        'showtab_changelog' => true,
+        'showtab_agents' => false,
+        'showtab_optionstech' => false,
+        'showtab_logs' => false, // Веб-интерфейс логов отключён в 0.1.0.
+    ],
+];
 ```
 
+Для фоновой записи используйте PHP API `$module->logger()`.
 
 ### .handlers.php
 

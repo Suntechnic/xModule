@@ -1,4 +1,4 @@
-<?
+<?php
 // \Bitrix\Main\Loader::includeModule('sale');
 // $HandlerDirectories = \Bitrix\Main\Config\Option::get(
 //                 'sale',

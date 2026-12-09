@@ -1,4 +1,4 @@
-<?
+<?php
 // \Bitrix\Main\Loader::includeModule('x.module');
 
 $tmpMODULE_PATH_ABS = __DIR__; // Папка модуля, например: /home/bitrix/www/local/modules/x.module

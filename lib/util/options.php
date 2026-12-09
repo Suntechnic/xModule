@@ -21,9 +21,9 @@ class Options
         
         $dctTab = $dctStrings;
         $dctTab['DIV'] = $Сode;
-        if (!$dctTab['TAB']) $dctTab['TAB'] = Loc::getMessage('X_MODULE_UTIL_OPTIONS_TAB_'.$StrCode);
-        if (!$dctTab['TITLE']) $dctTab['TITLE'] = Loc::getMessage('X_MODULE_UTIL_OPTIONS_TABTITLE_'.$StrCode);
-        if (!$dctTab['SUBTITLE']) $dctTab['SUBTITLE'] = Loc::getMessage('X_MODULE_UTIL_OPTIONS_TABSUBTITLE_'.$StrCode);
+        $dctTab['TAB'] ??= Loc::getMessage('X_MODULE_UTIL_OPTIONS_TAB_'.$StrCode);
+        $dctTab['TITLE'] ??= Loc::getMessage('X_MODULE_UTIL_OPTIONS_TABTITLE_'.$StrCode);
+        $dctTab['SUBTITLE'] ??= Loc::getMessage('X_MODULE_UTIL_OPTIONS_TABSUBTITLE_'.$StrCode);
         return $dctTab;
     }
 

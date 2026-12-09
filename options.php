@@ -1,4 +1,4 @@
-<?
+<?php
 /**
  * @var CUser $USER
  * @var CMain $APPLICATION
@@ -7,7 +7,7 @@
  * @var string $apply
  */
 
-if(!$USER->IsAdmin()) return;
+if (!defined('ADMIN_SECTION') || ADMIN_SECTION !== true || !$USER->IsAdmin()) return;
 
 if (!\Bitrix\Main\Loader::includeModule('x.module')) {
 	return;

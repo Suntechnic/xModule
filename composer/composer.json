@@ -1,5 +1,9 @@
 {
+    "name": "suntechnic/x-module",
+    "description": "Base module framework for 1C-Bitrix",
+    "license": "proprietary",
     "require": {
+        "php": ">=8.1",
         "cebe/markdown": "~1.2.0"
     }
 }
