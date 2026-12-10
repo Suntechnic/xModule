@@ -486,9 +486,10 @@ class Module extends \CModule
     private static function canEditRouting (): bool
     {
         $SettingsPath = \Bitrix\Main\Loader::getLocal('.settings.php');
+        $config = \Bitrix\Main\Config\Configuration::getInstance();
         if (!$SettingsPath || !is_writable($SettingsPath) || is_link($SettingsPath)
             || \Bitrix\Main\Loader::getLocal('.settings_extra.php')
-            || \Bitrix\Main\Config\Configuration::getInstance()->isReadonly('routing')) return false;
+            || (method_exists($config, 'isReadonly') && $config->isReadonly('routing'))) return false;
         for ($Dir = dirname($SettingsPath); $Dir !== dirname($Dir); $Dir = dirname($Dir)) {
             if (file_exists($Dir.'/.git')) return false;
         }
