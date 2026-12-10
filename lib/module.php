@@ -393,6 +393,155 @@ class Module extends \CModule
         return $refSources;
     }
 
+    /** Загружает маршруты установленных модулей x.* в стабильном порядке. */
+    public static function registerRoutes (\Bitrix\Main\Routing\RoutingConfigurator $routes): void
+    {
+        $ulModules = array_keys(\Bitrix\Main\ModuleManager::getInstalledModules());
+        sort($ulModules, SORT_STRING);
+        foreach ($ulModules as $ModuleId) {
+            if (!preg_match('/^x\.[a-z0-9_]+$/D', $ModuleId)) continue;
+            $ModulePath = \Bitrix\Main\Loader::getLocal('modules/'.$ModuleId);
+            if ($ModulePath === false) continue;
+            $Directory = $ModulePath.'/routes';
+            if (!is_dir($Directory) || is_link($Directory)) continue;
+            $ulFiles = glob($Directory.'/*.php') ?: [];
+            sort($ulFiles, SORT_STRING);
+            foreach ($ulFiles as $File) {
+                if (!is_file($File) || is_link($File)) continue;
+                self::loadRouteFile($routes, $File);
+            }
+        }
+    }
+
+    /** Изолирует переменные подключаемого файла от обхода модулей. */
+    private static function loadRouteFile (\Bitrix\Main\Routing\RoutingConfigurator $routes, string $File): void
+    {
+        $callback = include $File;
+        if (!is_callable($callback)) throw new \RuntimeException('Файл маршрутов должен вернуть функцию: '.$File);
+        $callback($routes);
+    }
+
+    private const ROUTE_STUB = '/local/routes/x.php';
+
+    /** Размещает общую точку входа и подключает её, если настройки не управляются проектом. */
+    private function installRoutes (): void
+    {
+        $Root = \Bitrix\Main\Application::getDocumentRoot();
+        $Target = $Root.self::ROUTE_STUB;
+        $this->assertSafeParent($Root, self::ROUTE_STUB);
+        if (file_exists($Root.'/bitrix/routes/x.php') || is_link($Root.'/bitrix/routes/x.php')) {
+            throw new \RuntimeException('Имя bitrix/routes/x.php уже занято.');
+        }
+        if (is_link($Target) || (file_exists($Target) && !self::matchesRouteStub($Target))) {
+            throw new \RuntimeException('Путь local/routes/x.php уже занят.');
+        }
+        if (!is_file($Target)) {
+            $Dir = dirname($Target);
+            if (!is_dir($Dir) && !@mkdir($Dir, BX_DIR_PERMISSIONS, true) && !is_dir($Dir)) return;
+            $Content = file_get_contents(dirname(__DIR__).'/install/routes/x.php');
+            if ($Content === false) throw new \RuntimeException('Не удалось прочитать шаблон маршрутов x.module.');
+            $file = @fopen($Target, 'xb');
+            if ($file === false) return;
+            $this->installRollback[] = static fn () => unlink($Target);
+            try {
+                if (fwrite($file, $Content) !== strlen($Content)) {
+                    throw new \RuntimeException('Не удалось записать local/routes/x.php.');
+                }
+            } finally {
+                fclose($file);
+            }
+            $this->recordRouteOwnership('owns_route_stub');
+        }
+
+        $config = \Bitrix\Main\Config\Configuration::getInstance();
+        $dctPrevious = $config->get('routing');
+        if (in_array('x.php', $dctPrevious['config'] ?? [], true) || !self::canEditRouting()) return;
+        $dctRouting = $dctPrevious ?? [];
+        $dctRouting['config'][] = 'x.php';
+        $this->installRollback[] = static function () use ($config, $dctPrevious): void {
+            if ($dctPrevious === null) {
+                $config->delete('routing')->saveConfiguration();
+            } else {
+                $config->add('routing', $dctPrevious)->saveConfiguration();
+            }
+        };
+        $config->add('routing', $dctRouting)->saveConfiguration();
+        $this->recordRouteOwnership('owns_route_setting');
+    }
+
+    /** Помечает только созданные установщиком файл и настройку. */
+    private function recordRouteOwnership (string $Name): void
+    {
+        $Previous = \Bitrix\Main\Config\Option::getRealValue('x.module', $Name, '');
+        $this->installRollback[] = static function () use ($Name, $Previous): void {
+            if ($Previous === null) {
+                \Bitrix\Main\Config\Option::delete('x.module', ['name' => $Name, 'site_id' => '']);
+            } else {
+                \Bitrix\Main\Config\Option::set('x.module', $Name, $Previous, '');
+            }
+        };
+        \Bitrix\Main\Config\Option::set('x.module', $Name, 'Y', '');
+    }
+
+    private static function canEditRouting (): bool
+    {
+        $SettingsPath = \Bitrix\Main\Loader::getLocal('.settings.php');
+        if (!$SettingsPath || !is_writable($SettingsPath) || is_link($SettingsPath)
+            || \Bitrix\Main\Loader::getLocal('.settings_extra.php')
+            || \Bitrix\Main\Config\Configuration::getInstance()->isReadonly('routing')) return false;
+        for ($Dir = dirname($SettingsPath); $Dir !== dirname($Dir); $Dir = dirname($Dir)) {
+            if (file_exists($Dir.'/.git')) return false;
+        }
+        return !file_exists(\Bitrix\Main\Loader::getDocumentRoot().'/local/.git');
+    }
+
+    private static function matchesRouteStub (string $Target): bool
+    {
+        return is_file($Target) && !is_link($Target)
+            && hash_file('sha256', $Target) === hash_file('sha256', dirname(__DIR__).'/install/routes/x.php');
+    }
+
+    /** Сообщает только о недостающих шагах подключения. */
+    public static function routeConfigurationNotice (): ?string
+    {
+        $lstMissing = [];
+        if (!self::matchesRouteStub(\Bitrix\Main\Loader::getDocumentRoot().self::ROUTE_STUB)) {
+            $lstMissing[] = 'Разместите install/routes/x.php из x.module в local/routes/.';
+        }
+        if (!in_array('x.php', \Bitrix\Main\Config\Configuration::getValue('routing')['config'] ?? [], true)) {
+            $lstMissing[] = 'Добавьте x.php в routing.config сайта, сохранив остальные файлы.';
+        }
+        return $lstMissing ? implode(' ', $lstMissing) : null;
+    }
+
+    /** Удаляет только принадлежащую x.module точку подключения. */
+    private function uninstallRoutes (): void
+    {
+        $Root = \Bitrix\Main\Application::getDocumentRoot();
+        $Target = $Root.self::ROUTE_STUB;
+        $this->assertSafeParent($Root, self::ROUTE_STUB);
+        if (\Bitrix\Main\Config\Option::get('x.module', 'owns_route_setting', 'N', '') === 'Y' && self::canEditRouting()) {
+            $dctRouting = \Bitrix\Main\Config\Configuration::getValue('routing') ?? [];
+            if (in_array('x.php', $dctRouting['config'] ?? [], true)) {
+                $dctRouting['config'] = array_values(array_diff($dctRouting['config'], ['x.php']));
+                \Bitrix\Main\Config\Configuration::setValue('routing', $dctRouting);
+            }
+        }
+        if (\Bitrix\Main\Config\Option::get('x.module', 'owns_route_stub', 'N', '') === 'Y'
+            && self::matchesRouteStub($Target) && !unlink($Target)) {
+            throw new \RuntimeException('Не удалось удалить local/routes/x.php.');
+        }
+        foreach (['owns_route_stub', 'owns_route_setting'] as $Name) {
+            \Bitrix\Main\Config\Option::delete('x.module', ['name' => $Name, 'site_id' => '']);
+        }
+    }
+
+    /** Сбрасывает скомпилированные маршруты Bitrix. */
+    public static function clearRouteCache (): void
+    {
+        \Bitrix\Main\Data\Cache::createInstance()->cleanDir('routing');
+    }
+
     /** Возвращает содержимое переходника для новой установки или старого релиза. */
     private function getAdminStub (string $Name, bool $Legacy = false): string
     {
@@ -684,12 +833,14 @@ class Module extends \CModule
             $this->installRollback[] = function () {
                 if (\Bitrix\Main\ModuleManager::isModuleInstalled($this->MODULE_ID)) {
                     \Bitrix\Main\ModuleManager::delete($this->MODULE_ID);
+                    if ($this->MODULE_SPACE === 'x') self::clearRouteCache();
                 }
             };
             RegisterModule($this->MODULE_ID);
             if (!\Bitrix\Main\ModuleManager::isModuleInstalled($this->MODULE_ID)) {
                 throw new \RuntimeException('Не удалось зарегистрировать модуль');
             }
+            if ($this->MODULE_ID === 'x.module') $this->installRoutes();
 
             $this->installRollback[] = fn () => $this->UnInstallEvents();
             if ($this->InstallEvents() === false) throw new \RuntimeException('Не удалось установить обработчики');
@@ -700,6 +851,7 @@ class Module extends \CModule
             if (is_file($Path) && (include $Path) === false) {
                 throw new \RuntimeException('Ошибка дополнительного сценария установки');
             }
+            if ($this->MODULE_SPACE === 'x') self::clearRouteCache();
         } catch (\Throwable $error) {
             $Message = $error->getMessage();
             if (!$this->rollbackInstall()) $Message .= ' (откат выполнен не полностью)';
@@ -757,7 +909,9 @@ class Module extends \CModule
             if (is_file($UninstallScript) && (include $UninstallScript) === false) {
                 throw new \RuntimeException('Ошибка дополнительного сценария удаления');
             }
+            if ($this->MODULE_ID === 'x.module') $this->uninstallRoutes();
             UnRegisterModule($this->MODULE_ID);
+            if ($this->MODULE_SPACE === 'x') self::clearRouteCache();
         } catch (\Throwable $error) {
             $APPLICATION->ThrowException(htmlspecialcharsbx($error->getMessage()));
             return false;
