@@ -7,6 +7,11 @@ return [
                 'title' => Loc::getMessage('X_MODULE_OPTIONS_DEBUG'),
                 'value' => 'Y'
             ],
+        'log_dir' => [
+                'title' => Loc::getMessage('X_MODULE_OPTIONS_LOG_DIR'),
+                'default' => '',
+                'validate' => [\X\Module\Module::class, 'normalizeLogDir']
+            ],
         /*
 
 		'option_text' => [

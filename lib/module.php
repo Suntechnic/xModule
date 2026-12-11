@@ -112,10 +112,7 @@ class Module extends \CModule
         $this->loadDdscription();
         
         // отладка
-        $this->LogDirPath =
-                \Bitrix\Main\Application::getDocumentRoot()
-                .'/local/.logs/modules/'
-                .$this->MODULE_DIR;
+        $this->LogDirPath = self::logDirectory($this->MODULE_DIR);
 
         if ($this->getOption('debug') == 'Y') $this->debug = 1;
     }
@@ -945,6 +942,37 @@ class Module extends \CModule
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // debug
     
+    /*
+     * корневая папка логов модулей: абсолютный путь из настройки log_dir модуля x.module
+     * или <корень сайта>/local/.logs/modules
+    */
+    public static function logRoot (): string
+    {
+        $Root = self::normalizeLogDir(\Bitrix\Main\Config\Option::get('x.module', 'log_dir', ''));
+        if ($Root === '') $Root = \Bitrix\Main\Application::getDocumentRoot().'/local/.logs/modules';
+        return $Root;
+    }
+
+    /*
+     * папка логов конкретного модуля (по имени папки модуля, например x.immcp)
+    */
+    public static function logDirectory (string $ModuleDir): string
+    {
+        return self::logRoot().'/'.$ModuleDir;
+    }
+
+    /*
+     * приводит значение настройки к абсолютному пути без хвостового слеша;
+     * относительные пути, '..' и управляющие символы отбрасываются (возвращается пустая строка)
+    */
+    public static function normalizeLogDir ($Value): string
+    {
+        $Value = rtrim(trim((string)$Value), '/');
+        if ($Value === '' || $Value[0] !== '/') return '';
+        if (preg_match('/[\x00-\x1f]/', $Value) || in_array('..', explode('/', $Value), true)) return '';
+        return $Value;
+    }
+
     public function logger (string $Name='', int $Size=8388608): \Bitrix\Main\Diag\FileLogger
     {
 
