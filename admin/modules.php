@@ -7,6 +7,11 @@ use X\Module\Util\Html;
 
 require_once $_SERVER['DOCUMENT_ROOT'].'/bitrix/modules/main/include/prolog_admin_before.php';
 
+if (\Bitrix\Main\Context::getCurrent()->getRequest()->getQuery('view') === 'logs') {
+    require __DIR__.'/views/logs.php';
+    return;
+}
+
 /** @var CMain $APPLICATION */
 if ($APPLICATION->GetGroupRight('x.module') !== 'W') {
     $APPLICATION->AuthForm(GetMessage('ACCESS_DENIED'));

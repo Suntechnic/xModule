@@ -993,22 +993,12 @@ class Module extends \CModule
     */
     public function getLogs (): array
     {
-        if (!$this->LogDirPath) return [];
-        
-        $lstLogsFiles = [];
+        if ($this->LogDirPath === '') return [];
 
-        $logDirectory = new \Bitrix\Main\IO\Directory($this->LogDirPath);
-        if ($logDirectory->isExists() && $logDirectory->isDirectory()) {
-            foreach ($logDirectory->getChildren() as $logFile) {
-                if ($logFile->isFile()
-                        && $logFile->getExtension() == 'log'
-                    ) {
-                    $lstLogsFiles[] = $logFile;
-                }
-            }
-        }
-        
-        return $lstLogsFiles;
+        return array_map(
+            static fn (array $dctLog) => new \Bitrix\Main\IO\File($dctLog['PATH']),
+            (new Logs(dirname($this->LogDirPath)))->getFiles($this->MODULE_DIR)
+        );
     }
     
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
