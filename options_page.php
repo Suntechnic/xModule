@@ -40,10 +40,14 @@ if ($refAjaxControllers && ($dctTab = Options::getTab($selfModule, 'ajax'))) {
     $lstTabs[] = $dctTab;
 }
 $refDocs = [];
+$sanitizer = new \CBXSanitizer();
+$sanitizer->SetLevel(\CBXSanitizer::SECURE_LEVEL_MIDDLE);
+$sanitizer->AddTags(['em' => []]);
+$sanitizer->ApplyDoubleEncode(false);
 foreach (['readme', 'changelog'] as $Code) {
     if (($dctTab = Options::getTab($selfModule, $Code)) && ($Doc = $selfModule->getDoc($Code)) !== '') {
         $lstTabs[] = $dctTab;
-        $refDocs[$Code] = $Doc;
+        $refDocs[$Code] = $sanitizer->SanitizeHtml($Doc);
     }
 }
 if (!$lstTabs) return;
@@ -69,6 +73,35 @@ if ($refEditable && $request->isPost() && $request->getPost('update_options') ==
 }
 
 ?>
+<?php if ($refDocs): ?>
+    <style>
+        .x-module-doc {
+            max-width: 90ch;
+            overflow-x: auto;
+            text-align: start;
+            font-size: 14px;
+            font-weight: normal;
+            line-height: 1.55;
+        }
+        .x-module-doc > :first-child { margin-block-start: 0; }
+        .x-module-doc > :last-child { margin-block-end: 0; }
+        .x-module-doc :is(ul, ol) { padding-inline-start: 1.75em; }
+        .x-module-doc pre {
+            overflow-x: auto;
+            padding: 0.75em 1em;
+            border: 1px solid #dce5e9;
+            border-radius: 4px;
+            background: #f5f8f9;
+        }
+        .x-module-doc img { max-width: 100%; height: auto; }
+        .x-module-doc table { border-collapse: collapse; }
+        .adm-detail-content .x-module-doc :is(th, td) {
+            padding: 0.35em 0.65em;
+            border: 1px solid #dce5e9;
+            font-size: inherit;
+        }
+    </style>
+<?php endif; ?>
 <form method="post" name="post_form" action="<?=htmlspecialcharsbx($BackUrl)?>">
     <?=bitrix_sessid_post()?>
     <input type="hidden" name="update_options" value="Y">
@@ -97,7 +130,13 @@ if ($refEditable && $request->isPost() && $request->getPost('update_options') ==
                 echo Html::adminTabRow(htmlspecialcharsbx($Class.' => '.$Alias));
             }
         } elseif (isset($refDocs[$Tab])) {
-            echo Html::adminTabRow(\CBXSanitizer::Sanitize($refDocs[$Tab], 'MIDDLE'));
+            ?>
+            <tr>
+                <td colspan="2">
+                    <article class="x-module-doc"><?=$refDocs[$Tab]?></article>
+                </td>
+            </tr>
+            <?php
         }
     }
     if ($refEditable) $tabControl->Buttons(['back_url' => $BackUrl]);
