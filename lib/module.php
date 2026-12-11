@@ -1014,7 +1014,7 @@ class Module extends \CModule
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // файлы документации
     
-    private $parserMD;
+    private $parsedown;
     public function getDoc (string $FileName)
     {
         $FileName = strtoupper($FileName).'.md';
@@ -1022,8 +1022,10 @@ class Module extends \CModule
         if (\Bitrix\Main\IO\File::isFileExists($this->MODULE_PATH_ABS.'/'.$FileName)) {
             $file = new \Bitrix\Main\IO\File($this->MODULE_PATH_ABS.'/'.$FileName);
             
-            if (!$this->parserMD) $this->parserMD = new \cebe\markdown\MarkdownExtra();
-            return $this->parserMD->parse($file->getContents());
+            if (!$this->parsedown) {
+                $this->parsedown = new \Parsedown();
+            }
+            return $this->parsedown->text($file->getContents());
         }
         return '';
     }

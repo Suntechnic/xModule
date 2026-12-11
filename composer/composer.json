@@ -4,6 +4,6 @@
     "license": "proprietary",
     "require": {
         "php": ">=8.1",
-        "cebe/markdown": "~1.2.0"
+        "erusev/parsedown": "^1.8"
     }
 }
