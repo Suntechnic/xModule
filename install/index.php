@@ -9,7 +9,7 @@ class x_module extends \X\Module\Module
     
     function __construct() {
         $this->PARTNER_NAME = 'x';
-        $this->PARTNER_URI = 'https://x.ru';
+        $this->PARTNER_URI = 'https://opensites.ru';
         parent::__construct();
     }
 
